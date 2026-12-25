@@ -1,0 +1,311 @@
+AWSTemplateFormatVersion: '2010-09-09'
+ 
+Description: 'Cloudformation for VPC'
+Resources:
+ 
+  MyVPC:
+ 
+    Type: 'AWS::EC2::VPC'
+ 
+    Properties:
+ 
+      CidrBlock: '172.16.0.0/16'
+ 
+      EnableDnsSupport: true
+ 
+      EnableDnsHostnames: true
+ 
+      Tags:
+ 
+        - Key: Name
+ 
+          Value: MyVPC
+  PublicSubnet1A:
+ 
+    Type: 'AWS::EC2::Subnet'
+ 
+    Properties:
+ 
+      VpcId: !Ref MyVPC
+ 
+      CidrBlock: '172.16.10.0/24'
+ 
+      AvailabilityZone: !Select [0, !GetAZs '']
+ 
+      MapPublicIpOnLaunch: true
+ 
+      Tags:
+ 
+        - Key: Name
+ 
+          Value: PublicSubnet1A
+ 
+  AppPrivateSubnet1A:
+ 
+    Type: 'AWS::EC2::Subnet'
+ 
+    Properties:
+ 
+      VpcId: !Ref MyVPC 
+ 
+      CidrBlock: '172.16.1.0/24'
+ 
+      AvailabilityZone: !Select [0, !GetAZs '']
+ 
+      MapPublicIpOnLaunch: false
+ 
+      Tags:
+ 
+        - Key: Name
+ 
+          Value: AppPrivateSubnet1A
+ 
+  DatabasePrivateSubnet1A:
+ 
+    Type: 'AWS::EC2::Subnet'
+ 
+    Properties:
+ 
+      VpcId: !Ref MyVPC
+ 
+      CidrBlock: '172.16.2.0/24'
+ 
+      AvailabilityZone: !Select [0, !GetAZs '']
+ 
+      Tags:
+ 
+        - Key: Name
+ 
+          Value: DatabasePrivateSubnet1A
+  PublicSubnet2A:
+ 
+    Type: 'AWS::EC2::Subnet'
+ 
+    Properties:
+ 
+      VpcId: !Ref MyVPC
+ 
+      CidrBlock: '172.16.40.0/24'
+ 
+      MapPublicIpOnLaunch: true
+ 
+      AvailabilityZone: !Select [1, !GetAZs '']
+ 
+      Tags:
+ 
+        - Key: Name
+ 
+          Value: PublicSubnet2A
+ 
+  AppPrivateSubnet2A:
+ 
+    Type: 'AWS::EC2::Subnet'
+ 
+    Properties:
+ 
+      VpcId: !Ref MyVPC
+ 
+      CidrBlock: '172.16.15.0/24'
+ 
+      AvailabilityZone: !Select [1, !GetAZs '']
+ 
+      Tags:
+ 
+        - Key: Name
+ 
+          Value: AppPrivateSubnet2A
+  DatabasePrivateSubnet2A:
+ 
+    Type: 'AWS::EC2::Subnet'
+ 
+    Properties:
+ 
+      VpcId: !Ref MyVPC
+ 
+      CidrBlock: '172.16.16.0/24'
+ 
+      AvailabilityZone: !Select [1, !GetAZs '']
+ 
+      Tags:
+ 
+        - Key: Name
+ 
+          Value: DatabasePrivateSubnet2A
+ 
+  # Internet Gateway
+ 
+  InternetGateway:
+ 
+    Type: 'AWS::EC2::InternetGateway'
+ 
+    Properties:  
+ 
+      Tags:
+ 
+      - Key: Name
+ 
+        Value: MyVPC-IGW
+ 
+  # Attach IGW to the VPC
+ 
+  AttachGateway:
+ 
+    Type: 'AWS::EC2::VPCGatewayAttachment'
+ 
+    Properties:
+ 
+      VpcId: !Ref MyVPC
+ 
+      InternetGatewayId: !Ref InternetGateway
+  #Public Route Tables
+ 
+  PublicRouteTable:
+ 
+    Type: 'AWS::EC2::RouteTable'
+ 
+    Properties:
+ 
+      VpcId: !Ref MyVPC
+ 
+      Tags:
+ 
+        - Key: Name
+ 
+          Value: PublicRouteTable
+ 
+  # Public Routes
+ 
+  PublicRoute:
+ 
+    Type: 'AWS::EC2::Route'
+ 
+    DependsOn: AttachGateway
+ 
+    Properties:
+ 
+      RouteTableId: !Ref PublicRouteTable
+ 
+      DestinationCidrBlock: 0.0.0.0/0
+ 
+      GatewayId: !Ref InternetGateway
+ 
+  # Public Subnet 1A Route Table Assocation
+ 
+  PublicSubnet1ARouteTableAssocation:
+ 
+    Type: 'AWS::EC2::SubnetRouteTableAssociation'
+ 
+    Properties:
+ 
+      SubnetId: !Ref PublicSubnet1A
+ 
+      RouteTableId: !Ref PublicRouteTable
+  # Public Subnet 2A Route Table Assocations
+ 
+  PublicSubnet2BRouteTableAssocation:
+ 
+    Type: 'AWS::EC2::SubnetRouteTableAssociation'
+ 
+    Properties:
+ 
+      SubnetId: !Ref PublicSubnet2A
+ 
+      RouteTableId: !Ref PublicRouteTable
+  # Deploying EC2 instances
+ 
+  BastionHost:
+ 
+    Type: 'AWS::EC2::Instance'
+ 
+    Properties:
+ 
+      InstanceType: t2.micro
+ 
+      KeyName: BastionHostOfficial
+ 
+      ImageId: ami-0f96abf95aafa8434
+ 
+      SubnetId: !Ref PublicSubnet2A
+ 
+      SecurityGroupIds:
+ 
+      - !Ref BastionHostOfficial
+ 
+      Tags:
+ 
+        - Key: Name
+ 
+          Value: BastionHost
+ 
+  # Bastion Host Security Group
+ 
+  BastionHostOfficial:
+ 
+    Type: 'AWS::EC2::SecurityGroup'
+ 
+    Properties:
+ 
+      GroupDescription: 'Enable SSH Access'
+ 
+      VpcId: !Ref MyVPC
+ 
+      SecurityGroupIngress:
+ 
+      - IpProtocol: tcp
+ 
+        FromPort: 22
+ 
+        ToPort: 22
+ 
+        CidrIp: 68.55.101.13/32
+ 
+
+# App Instance 1A
+  AppInstance1A:
+    Type: 'AWS::EC2::Instance'
+    Properties:
+      InstanceType: t2.micro
+      KeyName: BastionHostOfficial
+      ImageId: ami-0f96abf95aafa8434
+      SubnetId: !Ref AppPrivateSubnet1A
+      SecurityGroupIds:
+        - !Ref AppInstance1ASG
+      Tags:
+        - Key: Name
+          Value: App1A
+ 
+  # App Instance 2B
+  AppInstance2A:
+    Type: 'AWS::EC2::Instance'
+    Properties:
+      InstanceType: t2.micro
+      ImageId: ami-0f96abf95aafa8434
+      SubnetId: !Ref AppPrivateSubnet2A
+      SecurityGroupIds:
+        - !Ref AppInstance2ASG
+      Tags:
+        - Key: Name
+          Value: App2B
+ 
+  #  Security Group 1A
+  AppInstance1ASG:
+    Type: 'AWS::EC2::SecurityGroup'
+    Properties:
+      GroupDescription: ' Allow SSh from Bastion'
+      VpcId: !Ref MyVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          SourceSecurityGroupId: !Ref BastionHostOfficial
+  #  Security Group 2B
+  AppInstance2ASG:
+    Type: 'AWS::EC2::SecurityGroup'
+    Properties:
+      GroupDescription: ' Allow ICMP Private subnet App1A'
+      VpcId: !Ref MyVPC
+      SecurityGroupIngress:
+        - IpProtocol: icmp
+          FromPort: -1
+          ToPort: -1
+          SourceSecurityGroupId: !Ref AppInstance1ASG

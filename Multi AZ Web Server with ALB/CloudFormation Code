@@ -1,0 +1,324 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: 'CloudFormation for VPC'
+
+Resources:
+  # My VPC
+  MyVPC:
+    Type: 'AWS::EC2::VPC'
+    Properties:
+      CidrBlock: '172.16.0.0/16'
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: MyVPC
+
+  # Public Subnet in AZ 1
+  PublicSubnet2A:
+    Type: 'AWS::EC2::Subnet'
+    Properties:
+      VpcId: !Ref MyVPC
+      CidrBlock: '172.16.1.0/24'
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: PublicSubnet1A
+
+  # App Private Subnet in AZ 1
+  AppPrivateSubnet1A:
+    Type: 'AWS::EC2::Subnet'
+    Properties:
+      VpcId: !Ref MyVPC
+      CidrBlock: '172.16.2.0/24'
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: AppPrivateSubnet1A
+
+  # Data Private Subnet in AZ 1
+  DataPrivateSubnet1A:
+    Type: 'AWS::EC2::Subnet'
+    Properties:
+      VpcId: !Ref MyVPC
+      CidrBlock: '172.16.3.0/24'
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: DataPrivateSubnet1A
+
+  # Private Subnet in AZ 2
+  PublicSubnet2B:
+    Type: 'AWS::EC2::Subnet'
+    Properties:
+      VpcId: !Ref MyVPC
+      CidrBlock: '172.16.4.0/24'
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: PublicSubnet2B
+
+  # App Private Subnet in AZ 2
+  AppPrivateSubnet2B:
+    Type: 'AWS::EC2::Subnet'
+    Properties:
+      VpcId: !Ref MyVPC
+      CidrBlock: '172.16.5.0/24'
+      AvailabilityZone: !Select [1, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: AppPrivateSubnet2B
+
+  # Data Private Subnet in AZ 2
+  DataPrivateSubnet2B:
+    Type: 'AWS::EC2::Subnet'
+    Properties:
+      VpcId: !Ref MyVPC
+      CidrBlock: '172.16.6.0/24'
+      AvailabilityZone: !Select [1, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: DataPrivateSubnet2B
+
+  # Internet Gateway IGW
+  InternetGateway:
+    Type: 'AWS::EC2::InternetGateway'
+    Properties:
+      Tags:
+        - Key: Name
+          Value: MyVPC-IGW
+
+  # Attach Gateway
+  AttachGateway:
+    Type: 'AWS::EC2::VPCGatewayAttachment'
+    Properties:
+      VpcId: !Ref MyVPC
+      InternetGatewayId: !Ref InternetGateway
+
+  # Route Table
+  PublicRouteTable:
+    Type: 'AWS::EC2::RouteTable'
+    Properties:
+      VpcId: !Ref MyVPC
+      Tags:
+        - Key: Name
+          Value: PublicRouteTable
+
+  # Public Route
+  PublicRoute:
+    Type: 'AWS::EC2::Route'
+    DependsOn: AttachGateway
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: '0.0.0.0/0'
+      GatewayId: !Ref InternetGateway
+
+  # Public Subnet Association for 2A
+  PublicSubnet1ARouteTableAssociation:
+    Type: 'AWS::EC2::SubnetRouteTableAssociation'
+    Properties:
+      SubnetId: !Ref PublicSubnet2A
+      RouteTableId: !Ref PublicRouteTable
+  
+    # Public Subnet Association for 2B
+  PublicSubnet2BRouteTableAssociation:
+    Type: 'AWS::EC2::SubnetRouteTableAssociation'
+    Properties:
+      SubnetId: !Ref PublicSubnet2B
+      RouteTableId: !Ref PublicRouteTable
+
+
+  #Application Load Balancer
+  MyLoadBalancer:
+    Type: 'AWS::ElasticLoadBalancingV2::LoadBalancer'
+    Properties:
+      Subnets:
+        - !Ref PublicSubnet2A
+        - !Ref PublicSubnet2B
+      SecurityGroups:
+        - !Ref WebServerSecurityGroup
+  # Target Group for ALB
+  MyTargetGroup:
+    Type: 'AWS::ElasticLoadBalancingV2::TargetGroup'
+    Properties:
+      VpcId: !Ref MyVPC
+      Port: 80
+      Protocol: 'HTTP'
+      Targets:
+        - Id: !Ref WebServerInstance1A
+          Port: 80
+        - Id: !Ref WebServerInstance2B
+          Port: 80
+
+  # Listener for ALB
+  MyListener:
+    Type: 'AWS::ElasticLoadBalancingV2::Listener'
+    Properties:
+      DefaultActions:
+      - Type: 'forward'
+        TargetGroupArn: !Ref MyTargetGroup
+      LoadBalancerArn: !Ref MyLoadBalancer
+      Port: 80
+      Protocol: 'HTTP'
+
+  #Web Server / ALB Security Group
+  WebServerSecurityGroup:
+    Type: 'AWS::EC2::SecurityGroup'
+    Properties:
+      GroupDescription: 'Enable HTTP Access'
+      VpcId: !Ref MyVPC
+      SecurityGroupIngress:
+        - IpProtocol: 'tcp'
+          FromPort: 80
+          ToPort: 80
+          CidrIp: '0.0.0.0/0'
+
+  # WebServerInstance1A
+  WebServerInstance1A:
+    Type: 'AWS::EC2::Instance'
+    Properties:
+      InstanceType: 't2.micro'
+      ImageId: 'ami-0f10001f8e372b3a6'
+      SubnetId: !Ref PublicSubnet2A
+      SecurityGroupIds:
+        - !Ref WebServerSecurityGroup
+      Tags:
+        - Key: Name
+          Value: Web Sever 
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          yum update -y
+          yum install -y httpd
+          systemctl start httpd
+          systemctl enable httpd
+
+          cat << 'EOF' > /var/www/html/index.html
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>CloudScale App | Node 1A</title>
+            <style>
+              * { box-sizing: border-box; margin: 0; padding: 0; }
+              body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; line-height: 1.6; }
+              nav { background: #1e293b; padding: 1rem 2rem; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #f97316; }
+              .logo { font-weight: 800; font-size: 1.25rem; letter-spacing: 0.5px; }
+              .badge { background: #f97316; color: #fff; padding: 0.25rem 0.75rem; border-radius: 999px; font-size: 0.85rem; font-weight: 700; }
+              .hero { text-align: center; padding: 4rem 1.5rem; max-width: 800px; margin: 0 auto; }
+              .hero h1 { font-size: 2.75rem; margin-bottom: 1rem; }
+              .hero p { color: #94a3b8; font-size: 1.15rem; margin-bottom: 2rem; }
+              .btn { background: #f97316; color: white; padding: 0.75rem 1.5rem; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block; }
+              .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1.5rem; max-width: 900px; margin: 0 auto 4rem; padding: 0 1.5rem; }
+              .card { background: #1e293b; padding: 1.5rem; border-radius: 12px; border: 1px solid #334155; }
+              .card h3 { color: #f97316; margin-bottom: 0.5rem; font-size: 1.1rem; }
+              .card p { color: #cbd5e1; font-size: 0.95rem; }
+              footer { text-align: center; padding: 1.5rem; color: #64748b; font-size: 0.85rem; border-top: 1px solid #1e293b; }
+            </style>
+          </head>
+          <body>
+            <nav>
+              <div class="logo">CloudScale Infrastructure</div>
+              <div class="badge">ACTIVE: WEB SERVER 1A</div>
+            </nav>
+            <section class="hero">
+              <h1>High-Availability Architecture</h1>
+              <p>Traffic is currently being routed through your Application Load Balancer to Availability Zone A.</p>
+              <a href="javascript:location.reload()" class="btn">Refresh to Test Load Balancer</a>
+            </section>
+            <section class="grid">
+              <div class="card">
+                <h3>Instance Node</h3>
+                <p>WebServerInstance1A running Apache HTTP Server on Amazon Linux.</p>
+              </div>
+              <div class="card">
+                <h3>Subnet Routing</h3>
+                <p>Deployed inside PublicSubnet2A with direct Internet Gateway routing.</p>
+              </div>
+              <div class="card">
+                <h3>Health Status</h3>
+                <p>Passing ALB HTTP/80 health checks with zero latency overhead.</p>
+              </div>
+            </section>
+            <footer>Served by Web Server 1A &bull; Refresh browser to verify round-robin balancing</footer>
+          </body>
+          </html>
+          EOF
+
+
+  #Web Server Instance 2B
+  WebServerInstance2B:
+    Type: 'AWS::EC2::Instance'
+    Properties:
+      InstanceType: 't2.micro'
+      ImageId: 'ami-0f10001f8e372b3a6'
+      SubnetId: !Ref PublicSubnet2B
+      SecurityGroupIds:
+        - !Ref WebServerSecurityGroup
+      Tags:
+        - Key: Name
+          Value: Web Sever 2B
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          yum update -y
+          yum install -y httpd
+          systemctl start httpd
+          systemctl enable httpd
+
+          cat << 'EOF' > /var/www/html/index.html
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>CloudScale App | Node 2B</title>
+            <style>
+              * { box-sizing: border-box; margin: 0; padding: 0; }
+              body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f1f5f9; color: #0f172a; line-height: 1.6; }
+              nav { background: #ffffff; padding: 1rem 2rem; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0284c7; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+              .logo { font-weight: 800; font-size: 1.25rem; letter-spacing: 0.5px; color: #0f172a; }
+              .badge { background: #0284c7; color: #fff; padding: 0.25rem 0.75rem; border-radius: 999px; font-size: 0.85rem; font-weight: 700; }
+              .hero { text-align: center; padding: 4rem 1.5rem; max-width: 800px; margin: 0 auto; }
+              .hero h1 { font-size: 2.75rem; margin-bottom: 1rem; color: #0f172a; }
+              .hero p { color: #475569; font-size: 1.15rem; margin-bottom: 2rem; }
+              .btn { background: #0284c7; color: white; padding: 0.75rem 1.5rem; border-radius: 8px; text-decoration: none; font-weight: 600; display: inline-block; }
+              .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1.5rem; max-width: 900px; margin: 0 auto 4rem; padding: 0 1.5rem; }
+              .card { background: #ffffff; padding: 1.5rem; border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+              .card h3 { color: #0284c7; margin-bottom: 0.5rem; font-size: 1.1rem; }
+              .card p { color: #475569; font-size: 0.95rem; }
+              footer { text-align: center; padding: 1.5rem; color: #64748b; font-size: 0.85rem; border-top: 1px solid #e2e8f0; }
+            </style>
+          </head>
+          <body>
+            <nav>
+              <div class="logo">CloudScale Infrastructure</div>
+              <div class="badge">ACTIVE: WEB SERVER 2B</div>
+            </nav>
+            <section class="hero">
+              <h1>Multi-AZ Fault Tolerance</h1>
+              <p>Traffic is currently being routed through your Application Load Balancer to Availability Zone B.</p>
+              <a href="javascript:location.reload()" class="btn">Refresh to Test Load Balancer</a>
+            </section>
+            <section class="grid">
+              <div class="card">
+                <h3>Instance Node</h3>
+                <p>WebServerInstance2B running Apache HTTP Server on Amazon Linux.</p>
+              </div>
+              <div class="card">
+                <h3>Subnet Routing</h3>
+                <p>Deployed inside PublicSubnet2B with direct Internet Gateway routing.</p>
+              </div>
+              <div class="card">
+                <h3>Health Status</h3>
+                <p>Passing ALB HTTP/80 health checks with zero latency overhead.</p>
+              </div>
+            </section>
+            <footer>Served by Web Server 2B &bull; Refresh browser to verify round-robin balancing</footer>
+          </body>
+          </html>
+          EOF
+  
